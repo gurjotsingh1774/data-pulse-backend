@@ -163,7 +163,7 @@ Edit `.env` to match your local setup:
 
 ```env
 PORT=5000
-DATABASE_URL=postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db
+DATA_PULSE_DATABASE_URL=postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db
 REDIS_URL=redis://localhost:6379/0
 REDIS_CACHE_TTL=10
 ```
@@ -208,7 +208,8 @@ pytest -v
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
 | `PORT` | No | `5000` | Port on which the Flask server listens |
-| `DATABASE_URL` | No | `postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db` | PostgreSQL connection string (falls back to local SQLite) |
+| `DATA_PULSE_DATABASE_URL` | No | `postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db` | Dedicated PostgreSQL connection string (falls back to `DATABASE_URL` or SQLite) |
+| `DATABASE_URL` | No | `postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db` | Fallback / shared PostgreSQL connection string |
 | `REDIS_URL` | No | `redis://localhost:6379/0` | Redis connection URL for PubSub and caching |
 | `REDIS_CACHE_TTL` | No | `10` | Cache time-to-live in seconds for aggregate GraphQL queries |
 

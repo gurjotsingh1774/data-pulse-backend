@@ -4,7 +4,7 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 from config import Config
 
 def create_db_engine():
-    db_url = Config.DATABASE_URL or os.getenv("DATABASE_URL", "sqlite:///./datapulse_local.db")
+    db_url = Config.DATABASE_URL or os.getenv("DATA_PULSE_DATABASE_URL") or os.getenv("DATABASE_URL", "sqlite:///./datapulse_local.db")
     
     # Standardize postgres dialect for SQLAlchemy
     if db_url.startswith("postgres://"):
