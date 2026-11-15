@@ -42,10 +42,7 @@ def process_single_ingestion(db, input_data: dict) -> OperationalMetric:
 
     metric_dict = metric.to_dict()
 
-    # Invalidate query caches
-    redis_service.invalidate_cache()
-
-    # Publish telemetry stream update
+    # Publish telemetry stream update (dispatched to local SSE queues in RAM + Redis Pub/Sub if active)
     redis_service.publish_event("telemetry:stream", metric_dict)
 
     # If critical, trigger RCA alert broadcast

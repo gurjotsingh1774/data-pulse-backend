@@ -76,7 +76,7 @@ DataPulse Backend ingests distributed system health metrics across microservices
 
 - **Schema-First GraphQL Engine:** Implemented with `Ariadne` for type-safe query, mutation, and subscription execution with native GraphiQL IDE on `GET /graphql`.
 - **Real-Time Telemetry Streaming (SSE):** Provides high-frequency telemetry broadcasting over HTTP via Server-Sent Events on `/events`. Features automated keep-alive ping headers and transparent fallback to database polling when Redis is unavailable.
-- **Redis Pub/Sub & Multi-Tier Caching:** Low-latency caching on expensive aggregate queries (`getMetrics`, `getServiceSummaries`) with targeted key generation and automated cache eviction upon telemetry ingestion.
+- **Multi-Tier L1/L2 Caching & Quota Protection:** High-speed in-memory L1 cache with Redis L2 fallback, zero-command health checking, automated circuit breaker for Upstash daily request limits, and in-process local SSE dispatch.
 - **Autonomous Telemetry Simulator:** Built-in background worker simulating realistic stochastic traffic distributions across 5 microservices, occasionally injecting anomalous spikes for real-time testing.
 - **Automated Root-Cause Analysis (RCA):** Algorithmic anomaly diagnostic service analyzing metric deviation percentages against SLAs and emitting precise remediation playbooks.
 - **Database Resilience & Fallback:** SQLAlchemy 2.0 configuration with connection pooling (`pool_pre_ping=True`, recycling) and seamless SQLite automatic fallback for zero-friction local development.
@@ -210,8 +210,12 @@ pytest -v
 | `PORT` | No | `5000` | Port on which the Flask server listens |
 | `DATA_PULSE_DATABASE_URL` | No | `postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db` | Dedicated PostgreSQL connection string (falls back to `DATABASE_URL` or SQLite) |
 | `DATABASE_URL` | No | `postgresql://datapulse:datapulse_pass@localhost:5432/datapulse_db` | Fallback / shared PostgreSQL connection string |
-| `REDIS_URL` | No | `redis://localhost:6379/0` | Redis connection URL for PubSub and caching |
-| `REDIS_CACHE_TTL` | No | `10` | Cache time-to-live in seconds for aggregate GraphQL queries |
+| `REDIS_URL` | No | `redis://localhost:6379/0` | Redis connection URL for PubSub and caching (or disabled) |
+| `REDIS_CACHE_TTL` | No | `20` | Cache time-to-live in seconds for aggregate GraphQL queries |
+| `REDIS_PUBSUB_ENABLED` | No | `true` | Redis Pub/Sub toggle (set to `false` to use in-memory dispatch only) |
+| `SIMULATOR_ENABLED` | No | `true` | Toggle for background telemetry generation daemon |
+| `SIMULATOR_INTERVAL_SEC` | No | `15.0` | Simulator interval in seconds when users/SSE clients are active |
+| `SIMULATOR_IDLE_INTERVAL_SEC` | No | `60.0` | Simulator interval when idle to conserve database writes and Redis quotas |
 
 ---
 
