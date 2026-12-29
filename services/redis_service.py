@@ -41,7 +41,7 @@ class RedisService:
                 self.redis_client = None
                 return
 
-            redis_url = Config.REDIS_URL
+            redis_url = (Config.REDIS_URL or "").strip()
             if not redis_url or redis_url.lower() in ("none", "false", "disabled", ""):
                 print("[RedisService] Redis disabled via configuration. Using in-memory L1 cache only.")
                 self.redis_client = None

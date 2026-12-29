@@ -3,6 +3,7 @@ import json
 import time
 import random
 import queue
+import tempfile
 import threading
 from flask import Flask, request, jsonify, Response
 from flask_cors import CORS
@@ -13,20 +14,63 @@ from models import OperationalMetric
 from resolvers import query, mutation, subscription
 from services.redis_service import redis_service
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
 
 _simulator_started = False
 _simulator_lock = threading.Lock()
-_last_activity_time = time.time()
+_simulator_lock_fd = None
+_last_activity_time = 0.0
+_activity_event = threading.Event()
+_ACTIVITY_PATHS = ("/graphql", "/events")
+
 
 def record_activity():
     global _last_activity_time
     _last_activity_time = time.time()
+    _activity_event.set()
+
+
+def _has_active_demand() -> bool:
+    return (
+        redis_service.active_subscriber_count() > 0
+        or (time.time() - _last_activity_time) < Config.SIMULATOR_ACTIVE_WINDOW_SEC
+    )
+
+
+def _acquire_simulator_process_lock() -> bool:
+    """Ensure only one Gunicorn worker process runs the background simulator."""
+    global _simulator_lock_fd
+    if fcntl is None:
+        return True
+    try:
+        lock_path = os.path.join(tempfile.gettempdir(), "datapulse_simulator.lock")
+        fd = open(lock_path, "w")
+        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _simulator_lock_fd = fd  # Keep open for process lifetime to hold the flock
+        return True
+    except (BlockingIOError, OSError):
+        try:
+            fd.close()
+        except Exception:
+            pass
+        return False
+
 
 @app.before_request
 def track_request_activity():
-    record_activity()
+    # Ignore health checks, root pings, and CORS preflights so 10-min cronjobs
+    # never wake up the background simulator or consume Redis/DB quota.
+    if request.method == "OPTIONS":
+        return
+    if any(request.path.startswith(p) for p in _ACTIVITY_PATHS):
+        record_activity()
+
 
 def start_background_simulator():
     global _simulator_started
@@ -35,25 +79,31 @@ def start_background_simulator():
     with _simulator_lock:
         if _simulator_started:
             return
+        if not _acquire_simulator_process_lock():
+            print("[DataPulse Simulator] Another worker already owns the simulator lock; skipping duplicate thread.")
+            return
         _simulator_started = True
 
     def run_sim():
         from services.seed_data import generate_metric_payload, SERVICES
         from resolvers.mutations import process_single_ingestion
-        print(f"[DataPulse Simulator] Background telemetry simulator started (active: {Config.SIMULATOR_INTERVAL_SEC}s, idle: {Config.SIMULATOR_IDLE_INTERVAL_SEC}s).")
+        print(
+            f"[DataPulse Simulator] Background telemetry simulator ready "
+            f"(active: {Config.SIMULATOR_INTERVAL_SEC}s, pauses completely when idle)."
+        )
         while True:
             try:
-                # Dynamic pacing: run faster when users are active, throttle when idle
-                has_active_listeners = redis_service.active_subscriber_count() > 0
-                is_recent_activity = (time.time() - _last_activity_time) < 180  # 3 minutes
+                if not _has_active_demand():
+                    # Completely idle: sleep without DB writes or Redis commands until real API/SSE traffic wakes us
+                    _activity_event.wait(timeout=Config.SIMULATOR_IDLE_INTERVAL_SEC)
+                    _activity_event.clear()
+                    continue
 
-                if has_active_listeners or is_recent_activity:
-                    sleep_interval = Config.SIMULATOR_INTERVAL_SEC
-                else:
-                    # Idle backoff to conserve database writes and Redis command quotas
-                    sleep_interval = Config.SIMULATOR_IDLE_INTERVAL_SEC
+                time.sleep(Config.SIMULATOR_INTERVAL_SEC)
 
-                time.sleep(sleep_interval)
+                # Re-check demand after sleeping so we stop immediately once users leave
+                if not _has_active_demand():
+                    continue
 
                 db = SessionLocal()
                 try:
